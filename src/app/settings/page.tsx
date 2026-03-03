@@ -18,7 +18,8 @@ import {
 import { BucketConfigType } from "@/types";
 import { generateBucketKey } from "@/lib/profiles";
 import { useCurrency } from "@/lib/currency-context";
-import { Download, Upload, Save, AlertCircle, Trash2, Plus, FileSpreadsheet } from "lucide-react";
+import { Switch } from "@/components/ui/switch";
+import { Download, Upload, Save, AlertCircle, Trash2, Plus, FileSpreadsheet, Eye, Lightbulb, Accessibility } from "lucide-react";
 import { toast } from "sonner";
 
 export default function SettingsPage() {
@@ -43,6 +44,60 @@ export default function SettingsPage() {
   // Delete confirmation
   const [deleteTarget, setDeleteTarget] = useState<BucketConfigType | null>(null);
   const [deleting, setDeleting] = useState(false);
+
+  // Preferences
+  const { data: appSettings } = useFetch<Record<string, string>>("/api/settings");
+  const [showInsights, setShowInsights] = useState(true);
+  const [reducedMotion, setReducedMotion] = useState(false);
+  const [highContrast, setHighContrast] = useState(false);
+
+  useEffect(() => {
+    if (appSettings) {
+      setShowInsights(appSettings.showInsights !== "false");
+      setReducedMotion(appSettings.reducedMotion === "true");
+      setHighContrast(appSettings.highContrast === "true");
+    }
+  }, [appSettings]);
+
+  async function updateSetting(key: string, value: string) {
+    try {
+      await fetch("/api/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ key, value }),
+      });
+    } catch {
+      toast.error("Failed to save setting");
+    }
+  }
+
+  function handleToggleInsights(checked: boolean) {
+    setShowInsights(checked);
+    updateSetting("showInsights", String(checked));
+    toast.success(checked ? "Insights enabled" : "Insights hidden — just the numbers now");
+  }
+
+  function handleToggleReducedMotion(checked: boolean) {
+    setReducedMotion(checked);
+    updateSetting("reducedMotion", String(checked));
+    if (checked) {
+      document.documentElement.classList.add("reduce-motion");
+    } else {
+      document.documentElement.classList.remove("reduce-motion");
+    }
+    toast.success(checked ? "Reduced motion enabled" : "Animations restored");
+  }
+
+  function handleToggleHighContrast(checked: boolean) {
+    setHighContrast(checked);
+    updateSetting("highContrast", String(checked));
+    if (checked) {
+      document.documentElement.classList.add("high-contrast");
+    } else {
+      document.documentElement.classList.remove("high-contrast");
+    }
+    toast.success(checked ? "High contrast enabled" : "Standard contrast restored");
+  }
 
   useEffect(() => {
     if (buckets) setEditedBuckets([...buckets]);
@@ -410,6 +465,67 @@ export default function SettingsPage() {
           </div>
           <p className="mt-2 text-xs text-muted-foreground">
             Changes how amounts are formatted across the app.
+          </p>
+        </CardContent>
+      </Card>
+
+      {/* Personalization */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base flex items-center gap-2">
+            <Lightbulb className="h-4 w-4" />
+            Intelligence Level
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="flex items-center justify-between">
+            <div className="space-y-0.5">
+              <Label className="text-sm">Show insights and suggestions</Label>
+              <p className="text-xs text-muted-foreground">
+                Anomaly detection, spending projections, seasonal tips, and predictive nudges.
+              </p>
+            </div>
+            <Switch checked={showInsights} onCheckedChange={handleToggleInsights} />
+          </div>
+          <p className="text-xs text-muted-foreground border-t pt-3">
+            {showInsights
+              ? "You'll see spending analysis, goal projections, and contextual suggestions on your dashboard."
+              : "Just the numbers. No insights, no suggestions — clean and simple."}
+          </p>
+        </CardContent>
+      </Card>
+
+      {/* Accessibility */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base flex items-center gap-2">
+            <Accessibility className="h-4 w-4" />
+            Accessibility
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="flex items-center justify-between">
+            <div className="space-y-0.5">
+              <Label className="text-sm">Reduced motion</Label>
+              <p className="text-xs text-muted-foreground">
+                Minimize animations and transitions throughout the app.
+              </p>
+            </div>
+            <Switch checked={reducedMotion} onCheckedChange={handleToggleReducedMotion} />
+          </div>
+          <Separator />
+          <div className="flex items-center justify-between">
+            <div className="space-y-0.5">
+              <Label className="text-sm">High contrast</Label>
+              <p className="text-xs text-muted-foreground">
+                Increase text contrast and border visibility for better readability.
+              </p>
+            </div>
+            <Switch checked={highContrast} onCheckedChange={handleToggleHighContrast} />
+          </div>
+          <p className="text-xs text-muted-foreground border-t pt-3 flex items-center gap-1.5">
+            <Eye className="h-3 w-3" />
+            Parcela is designed to work with screen readers and keyboard navigation.
           </p>
         </CardContent>
       </Card>

@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
 import { NextResponse } from "next/server";
+import { getSeasonalContext } from "@/lib/financial-seasons";
 
 export async function GET() {
   const now = new Date();
@@ -143,7 +144,7 @@ export async function GET() {
     status: velocityStatus,
   };
 
-  // --- Seasonal Suggestion ---
+  // --- Seasonal Suggestion (legacy) + Seasonal Context ---
   const allExpenses = await prisma.expense.findMany({
     where: { deleted: false, date: { gte: twelveMonthsAgo } },
   });
@@ -162,11 +163,15 @@ export async function GET() {
   const currentMonthKey = now.getMonth();
   const currentMonthTotal = monthlyTotals[currentMonthKey] || 0;
 
+  // Keep legacy seasonalSuggestion for backward compatibility
   let seasonalSuggestion: string | null = null;
   if (avgMonthly > 0 && currentMonthTotal > avgMonthly * 1.2) {
     const monthName = now.toLocaleString("en", { month: "long" });
     seasonalSuggestion = `Spending in ${monthName} is typically ${Math.round(((currentMonthTotal / avgMonthly) - 1) * 100)}% above your average. Consider setting aside extra funds.`;
   }
+
+  // Rich Mexico-specific seasonal context
+  const seasonalContext = getSeasonalContext(now);
 
   return NextResponse.json({
     anomalies,
@@ -174,5 +179,6 @@ export async function GET() {
     subscriptionImpact,
     velocity,
     seasonalSuggestion,
+    seasonalContext,
   });
 }

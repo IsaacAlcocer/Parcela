@@ -50,16 +50,16 @@ export function BucketCard({ bucket, dayProgress }: { bucket: BucketSummary; day
           <div className="mt-3 space-y-1">
             <div className="flex justify-between text-xs text-muted-foreground">
               <span>Allocated</span>
-              <span>{formatMXN(bucket.allocated)}</span>
+              <span className="font-numbers">{formatMXN(bucket.allocated)}</span>
             </div>
             <div className="flex justify-between text-xs text-muted-foreground">
               <span>Spent</span>
-              <span>{formatMXN(bucket.spent)}</span>
+              <span className="font-numbers">{formatMXN(bucket.spent)}</span>
             </div>
             {bucket.subscriptionCost > 0 && (
               <div className="flex justify-between text-xs text-muted-foreground">
                 <span>Subs/mo</span>
-                <span>{formatMXN(bucket.subscriptionCost)}</span>
+                <span className="font-numbers">{formatMXN(bucket.subscriptionCost)}</span>
               </div>
             )}
             <div className="flex justify-between text-sm font-medium pt-1 border-t border-border">

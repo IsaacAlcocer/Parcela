@@ -105,6 +105,14 @@ export interface SpendingVelocity {
   status: "on-track" | "ahead" | "behind";
 }
 
+export interface SeasonalContext {
+  currentSeason: string;
+  emoji: string;
+  suggestion: string;
+  upcomingEvent: string | null;
+  budgetTip: string;
+}
+
 export interface InsightsData {
   anomalies: AnomalyType[];
   fundProjections: FundProjection[];
@@ -115,6 +123,7 @@ export interface InsightsData {
   };
   velocity: SpendingVelocity;
   seasonalSuggestion: string | null;
+  seasonalContext?: SeasonalContext;
 }
 
 export interface WeeklySummary {
