@@ -1,0 +1,78 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Income {
+  id          String       @id @default(cuid())
+  amount      Float
+  source      String
+  date        DateTime
+  notes       String?
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  deleted     Boolean      @default(false)
+  allocations Allocation[]
+}
+
+model Allocation {
+  id        String   @id @default(cuid())
+  incomeId  String
+  income    Income   @relation(fields: [incomeId], references: [id], onDelete: Cascade)
+  bucket    String
+  amount    Float
+  remaining Float
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Expense {
+  id                 String    @id @default(cuid())
+  amount             Float
+  bucket             String
+  category           String
+  description        String
+  date               DateTime
+  isRecurring        Boolean   @default(false)
+  recurringFrequency String?
+  nextDueDate        DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+  deleted            Boolean   @default(false)
+}
+
+model Subscription {
+  id              String   @id @default(cuid())
+  name            String
+  amount          Float
+  bucket          String
+  frequency       String
+  nextBillingDate DateTime
+  isActive        Boolean  @default(true)
+  category        String
+  notes           String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  deleted         Boolean  @default(false)
+}
+
+model BucketConfig {
+  id           String  @id @default(cuid())
+  name         String
+  key          String  @unique
+  percentage   Float
+  targetAmount Float?
+  color        String
+  emoji        String
+  sortOrder    Int     @default(0)
+}
+
+model Category {
+  id     String @id @default(cuid())
+  name   String
+  bucket String
+}
