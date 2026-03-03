@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { formatMXN } from "@/lib/utils";
+import { useCurrency } from "@/lib/currency-context";
 import { BucketConfigType } from "@/types";
 import { toast } from "sonner";
 
@@ -29,6 +29,7 @@ interface AddIncomeModalProps {
 }
 
 export function AddIncomeModal({ open, onOpenChange, onSuccess, editData }: AddIncomeModalProps) {
+  const { format: formatMXN } = useCurrency();
   const [amount, setAmount] = useState("");
   const [source, setSource] = useState("");
   const [date, setDate] = useState(new Date().toISOString().split("T")[0]);

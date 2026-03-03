@@ -13,6 +13,7 @@ export async function POST(request: Request) {
       await tx.income.deleteMany();
       await tx.category.deleteMany();
       await tx.bucketConfig.deleteMany();
+      await tx.appConfig.deleteMany();
 
       // Import buckets
       if (data.buckets?.length) {
@@ -104,6 +105,17 @@ export async function POST(request: Request) {
               deleted: sub.deleted || false,
               createdAt: new Date(sub.createdAt),
             },
+          });
+        }
+      }
+
+      // Import AppConfig (upsert)
+      if (data.appConfig?.length) {
+        for (const cfg of data.appConfig) {
+          await tx.appConfig.upsert({
+            where: { key: cfg.key },
+            update: { value: cfg.value },
+            create: { key: cfg.key, value: cfg.value },
           });
         }
       }

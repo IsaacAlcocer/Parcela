@@ -11,10 +11,11 @@ import {
   Legend,
 } from "recharts";
 import { MonthlyTrend } from "@/types";
-import { formatMXN } from "@/lib/utils";
+import { useCurrency } from "@/lib/currency-context";
 import { format, parse } from "date-fns";
 
 export function MonthlyTrendChart({ data }: { data: MonthlyTrend[] }) {
+  const { format: formatMXN } = useCurrency();
   const formatted = data.map((d) => ({
     ...d,
     label: format(parse(d.month, "yyyy-MM", new Date()), "MMM"),

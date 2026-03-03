@@ -6,13 +6,24 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
 }
 
-export function formatMXN(amount: number): string {
-  return new Intl.NumberFormat("es-MX", {
+const CURRENCY_LOCALES: Record<string, string> = {
+  MXN: "es-MX",
+  USD: "en-US",
+  EUR: "de-DE",
+};
+
+export function formatCurrency(amount: number, currency: string = "MXN"): string {
+  const locale = CURRENCY_LOCALES[currency] || "en-US";
+  return new Intl.NumberFormat(locale, {
     style: "currency",
-    currency: "MXN",
+    currency,
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
-  }).format(amount) + " MXN";
+  }).format(amount) + ` ${currency}`;
+}
+
+export function formatMXN(amount: number): string {
+  return formatCurrency(amount, "MXN");
 }
 
 export function formatDate(date: string | Date): string {

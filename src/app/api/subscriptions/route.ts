@@ -1,7 +1,9 @@
 import { prisma } from "@/lib/db";
 import { NextResponse } from "next/server";
+import { advanceSubscriptionDates } from "@/lib/billing";
 
 export async function GET() {
+  await advanceSubscriptionDates();
   const subscriptions = await prisma.subscription.findMany({
     where: { deleted: false },
     orderBy: { nextBillingDate: "asc" },

@@ -18,16 +18,26 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import { formatMXN } from "@/lib/utils";
-import { BucketConfigType, BucketSummary } from "@/types";
+import { cn } from "@/lib/utils";
+import { useCurrency } from "@/lib/currency-context";
+import { BucketConfigType, BucketSummary, ExpenseType } from "@/types";
 import { RECURRING_FREQUENCIES } from "@/lib/constants";
 import { toast } from "sonner";
+
+export interface ExpensePrefill {
+  amount?: number;
+  bucket?: string;
+  category?: string;
+  description?: string;
+}
 
 interface AddExpenseModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
   bucketSummaries?: BucketSummary[];
+  editExpense?: ExpenseType | null;
+  prefill?: ExpensePrefill | null;
 }
 
 export function AddExpenseModal({
@@ -35,6 +45,8 @@ export function AddExpenseModal({
   onOpenChange,
   onSuccess,
   bucketSummaries,
+  editExpense,
+  prefill,
 }: AddExpenseModalProps) {
   const [amount, setAmount] = useState("");
   const [bucket, setBucket] = useState("");
@@ -47,6 +59,9 @@ export function AddExpenseModal({
   const [buckets, setBuckets] = useState<BucketConfigType[]>([]);
   const [categories, setCategories] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
+  const [saveAsTemplate, setSaveAsTemplate] = useState(false);
+  const [templateName, setTemplateName] = useState("");
+  const { format: formatMXN } = useCurrency();
 
   useEffect(() => {
     if (open) {
@@ -63,7 +78,21 @@ export function AddExpenseModal({
   }, [bucket]);
 
   useEffect(() => {
-    if (!open) {
+    if (open && editExpense) {
+      setAmount(String(editExpense.amount));
+      setBucket(editExpense.bucket);
+      setCategory(editExpense.category);
+      setDescription(editExpense.description);
+      setDate(editExpense.date.split("T")[0]);
+      setIsRecurring(editExpense.isRecurring);
+      setRecurringFrequency(editExpense.recurringFrequency || "");
+      setNextDueDate(editExpense.nextDueDate ? editExpense.nextDueDate.split("T")[0] : "");
+    } else if (open && prefill) {
+      if (prefill.amount) setAmount(String(prefill.amount));
+      if (prefill.bucket) setBucket(prefill.bucket);
+      if (prefill.category) setCategory(prefill.category);
+      if (prefill.description) setDescription(prefill.description);
+    } else if (!open) {
       setAmount("");
       setBucket("");
       setCategory("");
@@ -72,36 +101,60 @@ export function AddExpenseModal({
       setIsRecurring(false);
       setRecurringFrequency("");
       setNextDueDate("");
+      setSaveAsTemplate(false);
+      setTemplateName("");
     }
-  }, [open]);
+  }, [open, editExpense, prefill]);
 
   const parsedAmount = parseFloat(amount) || 0;
   const selectedBucket = bucketSummaries?.find((b) => b.key === bucket);
   const wouldExceed = selectedBucket && parsedAmount > selectedBucket.remaining;
 
+  const isEditMode = !!editExpense;
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!parsedAmount || !bucket || !category || !description) return;
+    if (!parsedAmount || !bucket || !category) return;
 
     setLoading(true);
     try {
+      const payload = {
+        ...(isEditMode ? { id: editExpense!.id } : {}),
+        amount: parsedAmount,
+        bucket,
+        category,
+        description: description || category,
+        date,
+        isRecurring,
+        recurringFrequency: isRecurring ? recurringFrequency : null,
+        nextDueDate: isRecurring && nextDueDate ? nextDueDate : null,
+      };
+
       const res = await fetch("/api/expenses", {
-        method: "POST",
+        method: isEditMode ? "PUT" : "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          amount: parsedAmount,
-          bucket,
-          category,
-          description,
-          date,
-          isRecurring,
-          recurringFrequency: isRecurring ? recurringFrequency : null,
-          nextDueDate: isRecurring && nextDueDate ? nextDueDate : null,
-        }),
+        body: JSON.stringify(payload),
       });
 
       if (!res.ok) throw new Error("Failed to save");
-      toast.success("Expense added");
+
+      if (saveAsTemplate && templateName.trim()) {
+        await fetch("/api/templates", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            name: templateName.trim(),
+            amount: parsedAmount,
+            bucket,
+            category,
+            description: description || category,
+            isRecurring,
+            recurringFrequency: isRecurring ? recurringFrequency : null,
+          }),
+        });
+      }
+
+      toast.success(isEditMode ? "Expense updated" : "Expense added");
       onOpenChange(false);
       onSuccess();
     } catch {
@@ -115,7 +168,7 @@ export function AddExpenseModal({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Add Expense</DialogTitle>
+          <DialogTitle>{isEditMode ? "Edit Expense" : "Add Expense"}</DialogTitle>
         </DialogHeader>
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-2">
@@ -170,24 +223,39 @@ export function AddExpenseModal({
               placeholder="e.g., Software, Food"
               value={category}
               onChange={(e) => setCategory(e.target.value)}
-              list="expense-categories"
               required
             />
-            <datalist id="expense-categories">
-              {categories.map((c) => (
-                <option key={c} value={c} />
-              ))}
-            </datalist>
+            {categories.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {categories
+                  .filter((c) => !category || c.toLowerCase().includes(category.toLowerCase()))
+                  .slice(0, 8)
+                  .map((c) => (
+                    <button
+                      key={c}
+                      type="button"
+                      onClick={() => setCategory(c)}
+                      className={cn(
+                        "rounded-full border px-2.5 py-0.5 text-xs transition-colors",
+                        category === c
+                          ? "border-primary bg-primary text-primary-foreground"
+                          : "border-border hover:border-primary hover:text-primary"
+                      )}
+                    >
+                      {c}
+                    </button>
+                  ))}
+              </div>
+            )}
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="exp-description">Description</Label>
+            <Label htmlFor="exp-description">Description (optional)</Label>
             <Input
               id="exp-description"
               placeholder="What was this for?"
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              required
             />
           </div>
 
@@ -249,12 +317,33 @@ export function AddExpenseModal({
             </div>
           )}
 
+          {!isEditMode && (
+            <div className="space-y-2">
+              <div className="flex items-center gap-2">
+                <Switch
+                  id="save-template"
+                  checked={saveAsTemplate}
+                  onCheckedChange={setSaveAsTemplate}
+                />
+                <Label htmlFor="save-template" className="text-xs">Save as template</Label>
+              </div>
+              {saveAsTemplate && (
+                <Input
+                  placeholder="Template name (e.g., Morning coffee)"
+                  value={templateName}
+                  onChange={(e) => setTemplateName(e.target.value)}
+                  className="text-xs"
+                />
+              )}
+            </div>
+          )}
+
           <div className="flex justify-end gap-2">
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
-            <Button type="submit" disabled={loading || !parsedAmount || !bucket || !category || !description}>
-              {loading ? "Saving..." : "Add Expense"}
+            <Button type="submit" disabled={loading || !parsedAmount || !bucket || !category}>
+              {loading ? "Saving..." : isEditMode ? "Update Expense" : "Add Expense"}
             </Button>
           </div>
         </form>

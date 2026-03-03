@@ -76,3 +76,20 @@ model Category {
   name   String
   bucket String
 }
+
+model AppConfig {
+  key   String @id
+  value String
+}
+
+model ExpenseTemplate {
+  id                 String   @id @default(cuid())
+  name               String
+  amount             Float
+  bucket             String
+  category           String
+  description        String
+  isRecurring        Boolean  @default(false)
+  recurringFrequency String?
+  createdAt          DateTime @default(now())
+}

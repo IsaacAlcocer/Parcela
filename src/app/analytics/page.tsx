@@ -2,7 +2,7 @@
 
 import { useFetch } from "@/lib/hooks";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { formatMXN } from "@/lib/utils";
+import { useCurrency } from "@/lib/currency-context";
 import { BucketConfigType } from "@/types";
 import {
   BarChart,
@@ -18,6 +18,7 @@ import {
   Cell,
 } from "recharts";
 import { format, parse } from "date-fns";
+import { AnalyticsPageSkeleton } from "@/components/ui/page-skeletons";
 
 interface AnalyticsData {
   trends: Array<{ month: string; income: number; expenses: number }>;
@@ -33,6 +34,7 @@ interface AnalyticsData {
 }
 
 export default function AnalyticsPage() {
+  const { format: formatMXN } = useCurrency();
   const { data, loading } = useFetch<AnalyticsData>("/api/analytics?months=6");
   const { data: buckets } = useFetch<BucketConfigType[]>("/api/buckets");
 
@@ -42,11 +44,7 @@ export default function AnalyticsPage() {
   );
 
   if (loading || !data) {
-    return (
-      <div className="flex h-[60vh] items-center justify-center">
-        <div className="text-muted-foreground">Loading analytics...</div>
-      </div>
-    );
+    return <AnalyticsPageSkeleton />;
   }
 
   const trendData = data.trends.map((d) => ({
@@ -85,7 +83,7 @@ export default function AnalyticsPage() {
                 No spending data this month
               </p>
             ) : (
-              <ResponsiveContainer width="100%" height={250}>
+              <ResponsiveContainer width="100%" height={250} aria-label="Donut chart showing spending by bucket for the current month">
                 <PieChart>
                   <Pie
                     data={donutData}
@@ -174,7 +172,7 @@ export default function AnalyticsPage() {
           </CardTitle>
         </CardHeader>
         <CardContent>
-          <ResponsiveContainer width="100%" height={300}>
+          <ResponsiveContainer width="100%" height={300} aria-label="Bar chart comparing monthly income versus expenses over the last 6 months">
             <BarChart data={trendData} barGap={4}>
               <CartesianGrid strokeDasharray="3 3" className="stroke-border" />
               <XAxis
@@ -229,10 +227,10 @@ export default function AnalyticsPage() {
                       </span>
                       <span
                         className={`font-mono text-xs ${
-                          isOver ? "text-red-500" : "text-green-500"
+                          isOver ? "text-red-500" : item.percentage > 75 ? "text-yellow-500" : "text-green-500"
                         }`}
                       >
-                        {item.percentage}% spent
+                        {item.percentage}% {isOver ? "over budget" : item.percentage > 75 ? "caution" : "on track"}
                       </span>
                     </div>
                     <div className="flex gap-2 text-xs text-muted-foreground">

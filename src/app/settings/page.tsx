@@ -7,15 +7,42 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
-import { formatMXN } from "@/lib/utils";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { BucketConfigType } from "@/types";
-import { Download, Upload, Save, AlertCircle } from "lucide-react";
+import { generateBucketKey } from "@/lib/profiles";
+import { useCurrency } from "@/lib/currency-context";
+import { Download, Upload, Save, AlertCircle, Trash2, Plus, FileSpreadsheet } from "lucide-react";
 import { toast } from "sonner";
 
 export default function SettingsPage() {
   const { data: buckets, refetch } = useFetch<BucketConfigType[]>("/api/buckets");
   const [editedBuckets, setEditedBuckets] = useState<BucketConfigType[]>([]);
   const [saving, setSaving] = useState(false);
+
+  // New bucket form
+  const [showNewBucket, setShowNewBucket] = useState(false);
+  const [newBucket, setNewBucket] = useState({
+    name: "",
+    emoji: "📦",
+    percentage: 0,
+    color: "#6366f1",
+    targetAmount: 0,
+  });
+  const [addingBucket, setAddingBucket] = useState(false);
+
+  // Currency
+  const { currency, setCurrency } = useCurrency();
+
+  // Delete confirmation
+  const [deleteTarget, setDeleteTarget] = useState<BucketConfigType | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
     if (buckets) setEditedBuckets([...buckets]);
@@ -49,6 +76,75 @@ export default function SettingsPage() {
       toast.error("Failed to save settings");
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function handleAddBucket() {
+    if (!newBucket.name.trim()) {
+      toast.error("Bucket name is required");
+      return;
+    }
+    setAddingBucket(true);
+    try {
+      const key = generateBucketKey(newBucket.name);
+      const res = await fetch("/api/buckets", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: newBucket.name,
+          key,
+          percentage: newBucket.percentage,
+          color: newBucket.color,
+          emoji: newBucket.emoji,
+          targetAmount: newBucket.targetAmount || null,
+        }),
+      });
+      if (!res.ok) {
+        const data = await res.json();
+        throw new Error(data.error || "Failed to create bucket");
+      }
+      toast.success(`Bucket "${newBucket.name}" created`);
+      setShowNewBucket(false);
+      setNewBucket({ name: "", emoji: "📦", percentage: 0, color: "#6366f1", targetAmount: 0 });
+      refetch();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Failed to create bucket");
+    } finally {
+      setAddingBucket(false);
+    }
+  }
+
+  async function handleDeleteBucket() {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    try {
+      const res = await fetch(`/api/buckets?id=${deleteTarget.id}&force=true`, {
+        method: "DELETE",
+      });
+      if (!res.ok) throw new Error();
+      toast.success(`Bucket "${deleteTarget.name}" deleted`);
+      setDeleteTarget(null);
+      refetch();
+    } catch {
+      toast.error("Failed to delete bucket");
+    } finally {
+      setDeleting(false);
+    }
+  }
+
+  async function handleExportCSV() {
+    try {
+      const res = await fetch("/api/settings/export?format=csv");
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `parcela-expenses-${new Date().toISOString().split("T")[0]}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+      toast.success("CSV exported");
+    } catch {
+      toast.error("Failed to export CSV");
     }
   }
 
@@ -108,7 +204,7 @@ export default function SettingsPage() {
           {editedBuckets.map((bucket, index) => (
             <div
               key={bucket.id}
-              className="grid grid-cols-1 gap-3 sm:grid-cols-5 items-end"
+              className="grid grid-cols-1 gap-3 sm:grid-cols-6 items-end"
             >
               <div className="space-y-1 sm:col-span-2">
                 <Label className="text-xs">Name</Label>
@@ -156,27 +252,116 @@ export default function SettingsPage() {
                   />
                 </div>
               </div>
-              {bucket.key === "RESERVE" && (
+              <div className="space-y-1">
+                <Label className="text-xs">Goal Amount</Label>
+                <Input
+                  type="number"
+                  min="0"
+                  step="1000"
+                  value={bucket.targetAmount || ""}
+                  onChange={(e) =>
+                    updateBucket(
+                      index,
+                      "targetAmount",
+                      parseFloat(e.target.value) || 0
+                    )
+                  }
+                  placeholder="0"
+                />
+              </div>
+              <div className="flex items-end">
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="text-muted-foreground hover:text-red-500"
+                  onClick={() => setDeleteTarget(bucket)}
+                >
+                  <Trash2 className="h-4 w-4" />
+                </Button>
+              </div>
+            </div>
+          ))}
+
+          {/* Add bucket form */}
+          {showNewBucket ? (
+            <div className="rounded-lg border border-dashed p-4 space-y-3">
+              <p className="text-sm font-medium">New Bucket</p>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-5 items-end">
+                <div className="space-y-1 sm:col-span-2">
+                  <Label className="text-xs">Name</Label>
+                  <div className="flex gap-2">
+                    <Input
+                      value={newBucket.emoji}
+                      onChange={(e) => setNewBucket({ ...newBucket, emoji: e.target.value })}
+                      className="w-12 text-center"
+                    />
+                    <Input
+                      value={newBucket.name}
+                      onChange={(e) => setNewBucket({ ...newBucket, name: e.target.value })}
+                      placeholder="Bucket name"
+                    />
+                  </div>
+                </div>
                 <div className="space-y-1">
-                  <Label className="text-xs">Target Amount</Label>
+                  <Label className="text-xs">Percentage</Label>
+                  <div className="flex items-center gap-1">
+                    <Input
+                      type="number"
+                      min="0"
+                      max="100"
+                      value={newBucket.percentage}
+                      onChange={(e) =>
+                        setNewBucket({ ...newBucket, percentage: parseFloat(e.target.value) || 0 })
+                      }
+                    />
+                    <span className="text-sm text-muted-foreground">%</span>
+                  </div>
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs">Color</Label>
+                  <div className="flex gap-2">
+                    <input
+                      type="color"
+                      value={newBucket.color}
+                      onChange={(e) => setNewBucket({ ...newBucket, color: e.target.value })}
+                      className="h-9 w-9 cursor-pointer rounded border border-input bg-transparent"
+                    />
+                  </div>
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs">Goal</Label>
                   <Input
                     type="number"
                     min="0"
                     step="1000"
-                    value={bucket.targetAmount || ""}
+                    value={newBucket.targetAmount || ""}
                     onChange={(e) =>
-                      updateBucket(
-                        index,
-                        "targetAmount",
-                        parseFloat(e.target.value) || 0
-                      )
+                      setNewBucket({ ...newBucket, targetAmount: parseFloat(e.target.value) || 0 })
                     }
                     placeholder="0"
                   />
                 </div>
-              )}
+              </div>
+              <div className="flex gap-2">
+                <Button size="sm" onClick={handleAddBucket} disabled={addingBucket}>
+                  {addingBucket ? "Adding..." : "Add Bucket"}
+                </Button>
+                <Button size="sm" variant="outline" onClick={() => setShowNewBucket(false)}>
+                  Cancel
+                </Button>
+              </div>
             </div>
-          ))}
+          ) : (
+            <Button
+              variant="outline"
+              size="sm"
+              className="w-full border-dashed"
+              onClick={() => setShowNewBucket(true)}
+            >
+              <Plus className="mr-1 h-4 w-4" />
+              Add Bucket
+            </Button>
+          )}
 
           <Separator />
 
@@ -204,6 +389,31 @@ export default function SettingsPage() {
         </CardContent>
       </Card>
 
+      {/* Currency */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Currency</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <div className="flex items-center gap-3">
+            <Label className="text-sm">Display currency</Label>
+            <Select value={currency} onValueChange={setCurrency}>
+              <SelectTrigger className="w-32">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="MXN">MXN ($)</SelectItem>
+                <SelectItem value="USD">USD ($)</SelectItem>
+                <SelectItem value="EUR">EUR (&euro;)</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <p className="mt-2 text-xs text-muted-foreground">
+            Changes how amounts are formatted across the app.
+          </p>
+        </CardContent>
+      </Card>
+
       {/* Data management */}
       <Card>
         <CardHeader>
@@ -214,6 +424,10 @@ export default function SettingsPage() {
             <Button onClick={handleExport} variant="outline" size="sm">
               <Download className="mr-1 h-4 w-4" />
               Export Data (JSON)
+            </Button>
+            <Button onClick={handleExportCSV} variant="outline" size="sm">
+              <FileSpreadsheet className="mr-1 h-4 w-4" />
+              Export Expenses (CSV)
             </Button>
             <div>
               <input
@@ -239,6 +453,17 @@ export default function SettingsPage() {
           </p>
         </CardContent>
       </Card>
+
+      {/* Delete confirmation dialog */}
+      <ConfirmDialog
+        open={!!deleteTarget}
+        onOpenChange={(open) => !open && setDeleteTarget(null)}
+        title={`Delete "${deleteTarget?.name}" bucket?`}
+        description="This will remove the bucket and its categories. Existing expenses and allocations for this bucket won't be deleted but will no longer be associated with a bucket."
+        confirmLabel={deleting ? "Deleting..." : "Delete"}
+        onConfirm={handleDeleteBucket}
+        destructive
+      />
     </div>
   );
 }

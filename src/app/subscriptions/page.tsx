@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useFetch } from "@/lib/hooks";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -22,17 +22,23 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { formatMXN, formatDate } from "@/lib/utils";
-import { Plus, AlertTriangle, CreditCard } from "lucide-react";
+import { formatDate } from "@/lib/utils";
+import { useCurrency } from "@/lib/currency-context";
+import { Plus, Pencil, Trash2, AlertTriangle, CreditCard } from "lucide-react";
 import { SubscriptionType, BucketConfigType } from "@/types";
 import { SUBSCRIPTION_FREQUENCIES } from "@/lib/constants";
 import { toast } from "sonner";
 import { differenceInDays } from "date-fns";
+import { SubscriptionsPageSkeleton } from "@/components/ui/page-skeletons";
+import { EmptyState } from "@/components/ui/empty-state";
 
 export default function SubscriptionsPage() {
   const { data: subscriptions, loading, refetch } = useFetch<SubscriptionType[]>("/api/subscriptions");
   const { data: buckets } = useFetch<BucketConfigType[]>("/api/buckets");
   const [modalOpen, setModalOpen] = useState(false);
+  const [editTarget, setEditTarget] = useState<SubscriptionType | null>(null);
+  const undoRef = useRef<Record<string, boolean>>({});
+  const { format: formatMXN } = useCurrency();
 
   const bucketMap = (buckets || []).reduce(
     (acc, b) => ({ ...acc, [b.key]: b }),
@@ -60,6 +66,30 @@ export default function SubscriptionsPage() {
     return days >= 0 && days <= 3;
   });
 
+  function handleDeleteSub(sub: SubscriptionType) {
+    const key = `delete-${sub.id}`;
+    undoRef.current[key] = false;
+    toast(`"${sub.name}" deleted`, {
+      action: {
+        label: "Undo",
+        onClick: () => { undoRef.current[key] = true; },
+      },
+      duration: 5000,
+      onDismiss: async () => {
+        if (undoRef.current[key]) { delete undoRef.current[key]; return; }
+        delete undoRef.current[key];
+        try { await fetch(`/api/subscriptions?id=${sub.id}`, { method: "DELETE" }); refetch(); }
+        catch { toast.error("Failed to delete subscription"); }
+      },
+      onAutoClose: async () => {
+        if (undoRef.current[key]) { delete undoRef.current[key]; return; }
+        delete undoRef.current[key];
+        try { await fetch(`/api/subscriptions?id=${sub.id}`, { method: "DELETE" }); refetch(); }
+        catch { toast.error("Failed to delete subscription"); }
+      },
+    });
+  }
+
   async function toggleActive(sub: SubscriptionType) {
     try {
       await fetch("/api/subscriptions", {
@@ -72,6 +102,10 @@ export default function SubscriptionsPage() {
     } catch {
       toast.error("Failed to update subscription");
     }
+  }
+
+  if (loading) {
+    return <SubscriptionsPageSkeleton />;
   }
 
   return (
@@ -117,12 +151,16 @@ export default function SubscriptionsPage() {
       </Card>
 
       {/* Subscription cards grouped by bucket */}
-      {loading ? (
-        <div className="text-center text-muted-foreground">Loading...</div>
-      ) : Object.keys(grouped).length === 0 ? (
-        <div className="text-center text-muted-foreground py-8">
-          No active subscriptions. Add your first one!
-        </div>
+      {Object.keys(grouped).length === 0 ? (
+        <Card>
+          <EmptyState
+            icon={CreditCard}
+            title="No active subscriptions"
+            description="Track your recurring services like Netflix, Spotify, and cloud tools. See exactly how much your subscriptions cost each month."
+            actionLabel="Add Subscription"
+            onAction={() => setModalOpen(true)}
+          />
+        </Card>
       ) : (
         <div className="space-y-6">
           {Object.entries(grouped).map(([bucketKey, subs]) => {
@@ -189,6 +227,29 @@ export default function SubscriptionsPage() {
                               {sub.notes}
                             </p>
                           )}
+                          <div className="mt-3 flex justify-end gap-1 border-t border-border pt-2">
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="h-7 text-xs"
+                              onClick={() => {
+                                setEditTarget(sub);
+                                setModalOpen(true);
+                              }}
+                            >
+                              <Pencil className="mr-1 h-3 w-3" />
+                              Edit
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="h-7 text-xs text-destructive hover:text-destructive"
+                              onClick={() => handleDeleteSub(sub)}
+                            >
+                              <Trash2 className="mr-1 h-3 w-3" />
+                              Delete
+                            </Button>
+                          </div>
                         </CardContent>
                       </Card>
                     );
@@ -231,10 +292,15 @@ export default function SubscriptionsPage() {
 
       <AddSubscriptionModal
         open={modalOpen}
-        onOpenChange={setModalOpen}
+        onOpenChange={(open) => {
+          setModalOpen(open);
+          if (!open) setEditTarget(null);
+        }}
         onSuccess={refetch}
         buckets={buckets || []}
+        editSubscription={editTarget}
       />
+
     </div>
   );
 }
@@ -244,11 +310,13 @@ function AddSubscriptionModal({
   onOpenChange,
   onSuccess,
   buckets,
+  editSubscription,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
   buckets: BucketConfigType[];
+  editSubscription?: SubscriptionType | null;
 }) {
   const [name, setName] = useState("");
   const [amount, setAmount] = useState("");
@@ -260,6 +328,8 @@ function AddSubscriptionModal({
   const [loading, setLoading] = useState(false);
   const [categories, setCategories] = useState<string[]>([]);
 
+  const isEditMode = !!editSubscription;
+
   useEffect(() => {
     if (bucket) {
       fetch(`/api/categories?bucket=${bucket}`)
@@ -269,7 +339,15 @@ function AddSubscriptionModal({
   }, [bucket]);
 
   useEffect(() => {
-    if (!open) {
+    if (open && editSubscription) {
+      setName(editSubscription.name);
+      setAmount(String(editSubscription.amount));
+      setBucket(editSubscription.bucket);
+      setFrequency(editSubscription.frequency);
+      setNextBillingDate(editSubscription.nextBillingDate.split("T")[0]);
+      setCategory(editSubscription.category);
+      setNotes(editSubscription.notes || "");
+    } else if (!open) {
       setName("");
       setAmount("");
       setBucket("");
@@ -278,31 +356,34 @@ function AddSubscriptionModal({
       setCategory("");
       setNotes("");
     }
-  }, [open]);
+  }, [open, editSubscription]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setLoading(true);
     try {
+      const payload = {
+        ...(isEditMode ? { id: editSubscription!.id } : {}),
+        name,
+        amount: parseFloat(amount),
+        bucket,
+        frequency,
+        nextBillingDate,
+        category,
+        notes: notes || null,
+      };
+
       const res = await fetch("/api/subscriptions", {
-        method: "POST",
+        method: isEditMode ? "PUT" : "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name,
-          amount: parseFloat(amount),
-          bucket,
-          frequency,
-          nextBillingDate,
-          category,
-          notes: notes || null,
-        }),
+        body: JSON.stringify(payload),
       });
       if (!res.ok) throw new Error();
-      toast.success("Subscription added");
+      toast.success(isEditMode ? "Subscription updated" : "Subscription added");
       onOpenChange(false);
       onSuccess();
     } catch {
-      toast.error("Failed to add subscription");
+      toast.error(isEditMode ? "Failed to update subscription" : "Failed to add subscription");
     } finally {
       setLoading(false);
     }
@@ -312,7 +393,7 @@ function AddSubscriptionModal({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Add Subscription</DialogTitle>
+          <DialogTitle>{isEditMode ? "Edit Subscription" : "Add Subscription"}</DialogTitle>
         </DialogHeader>
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-2">
@@ -413,7 +494,7 @@ function AddSubscriptionModal({
               Cancel
             </Button>
             <Button type="submit" disabled={loading}>
-              {loading ? "Saving..." : "Add Subscription"}
+              {loading ? "Saving..." : isEditMode ? "Update Subscription" : "Add Subscription"}
             </Button>
           </div>
         </form>

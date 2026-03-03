@@ -2,18 +2,27 @@
 
 import { Card, CardContent } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
-import { formatMXN, getBucketStatus } from "@/lib/utils";
+import { getBucketStatus } from "@/lib/utils";
+import { useCurrency } from "@/lib/currency-context";
 import { BucketSummary } from "@/types";
 import { motion } from "framer-motion";
 
-export function BucketCard({ bucket }: { bucket: BucketSummary }) {
-  const status = getBucketStatus(bucket.spent, bucket.allocated);
-  const progress = bucket.allocated > 0 ? (bucket.spent / bucket.allocated) * 100 : 0;
+export function BucketCard({ bucket, dayProgress }: { bucket: BucketSummary; dayProgress?: number }) {
+  const { format: formatMXN } = useCurrency();
+  const totalCommitted = bucket.spent + (bucket.subscriptionCost || 0);
+  const status = getBucketStatus(totalCommitted, bucket.allocated);
+  const progress = bucket.allocated > 0 ? (totalCommitted / bucket.allocated) * 100 : 0;
 
   const statusColors = {
     healthy: "bg-green-500",
     warning: "bg-yellow-500",
     danger: "bg-red-500",
+  };
+
+  const statusLabels = {
+    healthy: "On track",
+    warning: "Caution",
+    danger: "Over budget",
   };
 
   return (
@@ -47,8 +56,17 @@ export function BucketCard({ bucket }: { bucket: BucketSummary }) {
               <span>Spent</span>
               <span>{formatMXN(bucket.spent)}</span>
             </div>
-            <div className="flex justify-between text-sm font-medium">
-              <span>Remaining</span>
+            {bucket.subscriptionCost > 0 && (
+              <div className="flex justify-between text-xs text-muted-foreground">
+                <span>Subs/mo</span>
+                <span>{formatMXN(bucket.subscriptionCost)}</span>
+              </div>
+            )}
+            <div className="flex justify-between text-sm font-medium pt-1 border-t border-border">
+              <span className="flex items-center gap-1.5">
+                Remaining
+                <span className={`inline-block h-1.5 w-1.5 rounded-full ${statusColors[status]}`} />
+              </span>
               <span
                 className={
                   status === "danger"
@@ -63,16 +81,28 @@ export function BucketCard({ bucket }: { bucket: BucketSummary }) {
             </div>
           </div>
 
-          <div className="mt-3">
-            <Progress
-              value={Math.min(progress, 100)}
-              className="h-1.5"
-              style={
-                {
-                  "--progress-background": statusColors[status],
-                } as React.CSSProperties
-              }
-            />
+          <div className="mt-3 space-y-1">
+            <div className="relative">
+              <Progress
+                value={Math.min(progress, 100)}
+                className="h-1.5"
+                style={
+                  {
+                    "--progress-background": statusColors[status],
+                  } as React.CSSProperties
+                }
+              />
+              {dayProgress !== undefined && dayProgress > 0 && (
+                <div
+                  className="absolute top-0 h-full w-px bg-foreground/30"
+                  style={{ left: `${Math.min(dayProgress, 100)}%` }}
+                  title={`${dayProgress}% of month elapsed`}
+                />
+              )}
+            </div>
+            <p className="text-[10px] text-muted-foreground text-right">
+              {statusLabels[status]}
+            </p>
           </div>
         </CardContent>
       </Card>

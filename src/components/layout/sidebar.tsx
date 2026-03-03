@@ -13,6 +13,7 @@ import {
   Settings,
   Sun,
   Moon,
+  Menu,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
@@ -34,7 +35,7 @@ export function Sidebar() {
       <div className="flex h-14 items-center gap-2 border-b border-border px-4">
         <span className="text-xl font-bold tracking-tight">Parcela</span>
       </div>
-      <nav className="flex-1 space-y-1 p-3">
+      <nav aria-label="Main navigation" className="flex-1 space-y-1 p-3">
         {navigation.map((item) => {
           const isActive = pathname === item.href;
           return (
@@ -70,19 +71,28 @@ export function Sidebar() {
   );
 }
 
+const mobileNav = [
+  { name: "Dashboard", href: "/", icon: LayoutDashboard },
+  { name: "Income", href: "/income", icon: DollarSign },
+  { name: "Expenses", href: "/expenses", icon: Receipt },
+  { name: "Subs", href: "/subscriptions", icon: CreditCard },
+  { name: "Analytics", href: "/analytics", icon: BarChart3 },
+  { name: "Settings", href: "/settings", icon: Settings },
+];
+
 export function MobileNav() {
   const pathname = usePathname();
 
   return (
-    <nav className="fixed bottom-0 left-0 right-0 z-40 flex items-center justify-around border-t border-border bg-card p-1 md:hidden">
-      {navigation.slice(0, 5).map((item) => {
+    <nav aria-label="Mobile navigation" className="fixed bottom-0 left-0 right-0 z-40 flex items-center justify-around border-t border-border bg-card p-1 md:hidden">
+      {mobileNav.map((item) => {
         const isActive = pathname === item.href;
         return (
           <Link
             key={item.name}
             href={item.href}
             className={cn(
-              "flex flex-col items-center gap-1 rounded-lg px-3 py-2 text-xs transition-colors",
+              "flex flex-col items-center gap-0.5 rounded-lg px-2 py-1.5 text-[10px] transition-colors",
               isActive
                 ? "text-primary"
                 : "text-muted-foreground"

@@ -1,4 +1,4 @@
-export type BucketKey = "LIVING" | "SKILLS" | "BUSINESS" | "RESERVE" | "INVESTMENT";
+export type BucketKey = string;
 
 export type RecurringFrequency = "WEEKLY" | "BIWEEKLY" | "MONTHLY" | "YEARLY";
 
@@ -64,6 +64,7 @@ export interface BucketSummary {
   percentage: number;
   allocated: number;
   spent: number;
+  subscriptionCost: number;
   remaining: number;
   targetAmount: number | null;
 }
@@ -78,4 +79,57 @@ export interface CategorySpending {
   category: string;
   amount: number;
   bucket: BucketKey;
+}
+
+export interface AnomalyType {
+  category: string;
+  bucket: string;
+  currentSpend: number;
+  avgSpend: number;
+  percentIncrease: number;
+}
+
+export interface FundProjection {
+  bucketKey: string;
+  name: string;
+  emoji: string;
+  current: number;
+  target: number;
+  monthsToTarget: number | null;
+  avgMonthlySavings: number;
+}
+
+export interface SpendingVelocity {
+  budgetUsedPercent: number;
+  monthElapsedPercent: number;
+  status: "on-track" | "ahead" | "behind";
+}
+
+export interface InsightsData {
+  anomalies: AnomalyType[];
+  fundProjections: FundProjection[];
+  subscriptionImpact: {
+    annualCost: number;
+    avgIncome: number;
+    percentOfIncome: number;
+  };
+  velocity: SpendingVelocity;
+  seasonalSuggestion: string | null;
+}
+
+export interface WeeklySummary {
+  thisWeekTotal: number;
+  lastWeekTotal: number;
+  percentChange: number;
+}
+
+export interface ExpenseTemplateType {
+  id: string;
+  name: string;
+  amount: number;
+  bucket: string;
+  category: string;
+  description: string;
+  isRecurring: boolean;
+  recurringFrequency: string | null;
 }

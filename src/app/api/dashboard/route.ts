@@ -1,7 +1,9 @@
 import { prisma } from "@/lib/db";
 import { NextResponse } from "next/server";
+import { advanceSubscriptionDates, advanceRecurringExpenseDates } from "@/lib/billing";
 
 export async function GET() {
+  await Promise.all([advanceSubscriptionDates(), advanceRecurringExpenseDates()]);
   const now = new Date();
   const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
   const monthEnd = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999);
@@ -29,7 +31,12 @@ export async function GET() {
   });
   const totalIncome = incomes.reduce((sum, i) => sum + i.amount, 0);
 
-  // Build bucket summaries
+  // Active subscriptions (for factoring into budget)
+  const activeSubscriptions = await prisma.subscription.findMany({
+    where: { deleted: false, isActive: true },
+  });
+
+  // Build bucket summaries (including subscription costs)
   const bucketSummaries = buckets.map((b) => {
     const allocated = allocations
       .filter((a) => a.bucket === b.key)
@@ -37,6 +44,11 @@ export async function GET() {
     const spent = expenses
       .filter((e) => e.bucket === b.key)
       .reduce((sum, e) => sum + e.amount, 0);
+
+    // Calculate monthly subscription cost for this bucket
+    const subCost = activeSubscriptions
+      .filter((s) => s.bucket === b.key)
+      .reduce((sum, s) => sum + (s.frequency === "YEARLY" ? s.amount / 12 : s.amount), 0);
 
     return {
       key: b.key,
@@ -46,7 +58,8 @@ export async function GET() {
       percentage: b.percentage,
       allocated,
       spent,
-      remaining: allocated - spent,
+      subscriptionCost: Math.round(subCost * 100) / 100,
+      remaining: allocated - spent - Math.round(subCost * 100) / 100,
       targetAmount: b.targetAmount,
     };
   });
@@ -104,15 +117,67 @@ export async function GET() {
     ...data,
   }));
 
-  // Reserve fund progress
-  const reserveBucket = buckets.find((b) => b.key === "RESERVE");
-  const allReserveAllocations = await prisma.allocation.findMany({
-    where: { bucket: "RESERVE", income: { deleted: false } },
+  // Fund progress for all buckets with a target
+  const bucketsWithTargets = buckets.filter((b) => b.targetAmount && b.targetAmount > 0);
+  const allAllocations = await prisma.allocation.findMany({
+    where: { income: { deleted: false } },
   });
-  const totalReserveRemaining = allReserveAllocations.reduce(
-    (sum, a) => sum + a.remaining,
-    0
-  );
+  const allExpensesForFunds = await prisma.expense.findMany({
+    where: { deleted: false },
+  });
+
+  const fundProgress = bucketsWithTargets.map((b) => {
+    const totalAllocated = allAllocations
+      .filter((a) => a.bucket === b.key)
+      .reduce((sum, a) => sum + a.remaining, 0);
+    return {
+      bucketKey: b.key,
+      name: b.name,
+      emoji: b.emoji,
+      color: b.color,
+      current: totalAllocated,
+      target: b.targetAmount!,
+      percentage: Math.min(100, Math.round((totalAllocated / b.targetAmount!) * 100)),
+    };
+  });
+
+  // Backward compat: first fund or empty
+  const reserveFund = fundProgress.length > 0
+    ? { current: fundProgress[0].current, target: fundProgress[0].target, percentage: fundProgress[0].percentage }
+    : { current: 0, target: 0, percentage: 0 };
+
+  // Weekly summary
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const dayOfWeek = today.getDay();
+  const thisWeekStart = new Date(today);
+  thisWeekStart.setDate(today.getDate() - (dayOfWeek === 0 ? 6 : dayOfWeek - 1));
+  const lastWeekStart = new Date(thisWeekStart);
+  lastWeekStart.setDate(thisWeekStart.getDate() - 7);
+  const lastWeekEnd = new Date(thisWeekStart);
+  lastWeekEnd.setTime(lastWeekEnd.getTime() - 1);
+
+  const thisWeekExpenses = await prisma.expense.findMany({
+    where: { deleted: false, date: { gte: thisWeekStart } },
+  });
+  const lastWeekExpenses = await prisma.expense.findMany({
+    where: { deleted: false, date: { gte: lastWeekStart, lt: thisWeekStart } },
+  });
+
+  const thisWeekTotal = thisWeekExpenses.reduce((sum, e) => sum + e.amount, 0);
+  const lastWeekTotal = lastWeekExpenses.reduce((sum, e) => sum + e.amount, 0);
+  const percentChange = lastWeekTotal > 0
+    ? Math.round(((thisWeekTotal - lastWeekTotal) / lastWeekTotal) * 100)
+    : 0;
+
+  const weeklySummary = {
+    thisWeekTotal: Math.round(thisWeekTotal * 100) / 100,
+    lastWeekTotal: Math.round(lastWeekTotal * 100) / 100,
+    percentChange,
+  };
+
+  // Unallocated balance
+  const totalAllocatedThisMonth = allocations.reduce((sum, a) => sum + a.amount, 0);
+  const unallocatedBalance = Math.round((totalIncome - totalAllocatedThisMonth) * 100) / 100;
 
   return NextResponse.json({
     totalIncome,
@@ -120,12 +185,9 @@ export async function GET() {
     upcomingExpenses,
     upcomingSubscriptions,
     monthlyTrends,
-    reserveFund: {
-      current: totalReserveRemaining,
-      target: reserveBucket?.targetAmount || 0,
-      percentage: reserveBucket?.targetAmount
-        ? Math.min(100, Math.round((totalReserveRemaining / reserveBucket.targetAmount) * 100))
-        : 0,
-    },
+    fundProgress,
+    reserveFund,
+    weeklySummary,
+    unallocatedBalance,
   });
 }

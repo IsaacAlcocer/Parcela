@@ -21,31 +21,35 @@ const DEFAULT_CATEGORIES: Record<string, string[]> = {
 async function main() {
   console.log("Seeding database...");
 
-  for (const bucket of DEFAULT_BUCKETS) {
-    await prisma.bucketConfig.upsert({
-      where: { key: bucket.key },
-      update: {},
-      create: {
-        name: bucket.name,
-        key: bucket.key,
-        percentage: bucket.percentage,
-        color: bucket.color,
-        emoji: bucket.emoji,
-        sortOrder: bucket.sortOrder,
-        targetAmount: (bucket as { targetAmount?: number }).targetAmount ?? null,
-      },
-    });
-  }
+  // Only seed default buckets if none exist (don't overwrite profile choices)
+  const existingBuckets = await prisma.bucketConfig.count();
+  if (existingBuckets === 0) {
+    for (const bucket of DEFAULT_BUCKETS) {
+      await prisma.bucketConfig.create({
+        data: {
+          name: bucket.name,
+          key: bucket.key,
+          percentage: bucket.percentage,
+          color: bucket.color,
+          emoji: bucket.emoji,
+          sortOrder: bucket.sortOrder,
+          targetAmount: (bucket as { targetAmount?: number }).targetAmount ?? null,
+        },
+      });
+    }
 
-  const existingCategories = await prisma.category.count();
-  if (existingCategories === 0) {
-    for (const [bucket, categories] of Object.entries(DEFAULT_CATEGORIES)) {
-      for (const name of categories) {
-        await prisma.category.create({
-          data: { name, bucket },
-        });
+    const existingCategories = await prisma.category.count();
+    if (existingCategories === 0) {
+      for (const [bucket, categories] of Object.entries(DEFAULT_CATEGORIES)) {
+        for (const name of categories) {
+          await prisma.category.create({
+            data: { name, bucket },
+          });
+        }
       }
     }
+  } else {
+    console.log("Buckets already exist, skipping seed.");
   }
 
   console.log("Seeding complete.");
